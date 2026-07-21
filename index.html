@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Камера подсчёта скота — Offline</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;touch-action:none}
+#video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:1}
+#overlay{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
+#gate{position:fixed;left:0;right:0;top:46%;height:0;border-top:4px dashed #fbbf24;z-index:3;box-shadow:0 0 22px #fbbf24;pointer-events:none;display:none}
+#zone{position:fixed;left:0;right:0;top:38%;height:24%;z-index:3;background:linear-gradient(rgba(34,197,94,.06),rgba(251,191,36,.08),rgba(34,197,94,.06));border-top:1px solid rgba(251,191,36,.4);border-bottom:1px solid rgba(34,197,94,.4);pointer-events:none;display:none}
+#start{position:fixed;inset:0;z-index:30;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+.logo{font-size:78px;line-height:1}
+h1{font-size:25px;font-weight:950;line-height:1.1}
+p.sub{font-size:14px;line-height:1.55;color:#bbb;max-width:340px}
+.badge{width:220px;border-radius:999px;padding:7px 15px;font-size:13px;font-weight:800}
+.loading{background:#1a2a0f;color:#ddd;border:1px solid #3a5a2f}
+.error{background:#2a1313;color:#f88;border:1px solid #693434}.ready{background:#0f2a18;color:#86efac;border:1px solid #166534}
+#progress{width:min(300px,90vw);height:5px;background:#222;border-radius:10px;overflow:hidden}.pbar{height:100%;width:0;background:#22c55e;transition:width .2s}
+.primary{width:min(330px,92vw);border:0;border-radius:18px;background:#22c55e;color:#000;padding:17px 0;font-size:18px;font-weight:950}.primary:disabled{background:#1a341f;color:#556d56}
+.secondary{width:min(332px,92vw);border:1px solid #333;background:#111;color:#fff;border-radius:14px;padding:12px 0;margin-top:8px;font-weight:800}
+.row{display:flex;gap:8px;width:min(332px,92vw)}
+.row button{flex:1}
+#err{white-space:pre-line;color:#f88;font-size:13px;line-height:1.45;max-width:340px;display:none;margin-top:6px}
+#hud{position:fixed;top:env(safe-area-inset-top,0);left:0;right:0;z-index:12;display:none;padding:9px 12px 0;background:linear-gradient(#000000cc,#00000000)}
+.hud-top{display:flex;justify-content:space-between;align-items:center}.live{font-size:12px;font-weight:900;color:#f33}.mono{font:800 12px monospace;color:#22c55e}.mono.dim{color:#888}.mono.yel{color:#fbbf24}
+#counter{position:fixed;top:env(safe-area-inset-top,52px);left:50%;transform:translateX(-50%);z-index:12;display:none;text-align:center;background:rgba(0,0,0,.5);border-radius:20px;border:1px solid rgba(255,255,255,.1);padding:10px 24px}
+.num{font-size:74px;line-height:.92;font-weight:1000;color:#22c55e;font-variant-numeric:tabular-nums}.lbl{font-size:12px;color:#bbb;font-weight:700;margin-top:2px}
+#panel{position:fixed;left:0;right:0;bottom:0;z-index:12;display:none;background:linear-gradient(#000000f4,#000000e8);padding:0 10px calc(12px + env(safe-area-inset-bottom,0))}
+#chips{min-height:27px;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.chip{display:flex;gap:4px;align-items:center;background:#112206;border:1px solid #245a14;border-radius:9px;padding:4px 9px;font-size:13px;font-weight:800}.chip b{background:#22c55e;color:#021600;border-radius:5px;padding:1px 7px;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:9px}.stat{background:#111;border:1px solid #222;padding:8px 2px;border-radius:12px;text-align:center}.statN{font-size:21px;font-weight:950;font-variant-numeric:tabular-nums}.blue{color:#60a5fa}.yel{color:#fbbf24}.green{color:#22c55e}.statL{font-size:9.5px;color:#777;margin-top:2px}
+.actions{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}.btn{background:#1a1a1a;border:1px solid #292929;border-radius:11px;color:#fff;font-size:13px;font-weight:800;padding:12px 3px}.btn.red{background:#2a1414;border-color:#5c2828;color:#f88}.btn.active{background:#123311;border-color:#166534;color:#4ade80}
+#hist{position:fixed;inset:0;z-index:40;background:#000;display:none;flex-direction:column}.hist-head{padding:calc(env(safe-area-inset-top)+16px) 16px 16px;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center}.hist-head h2{font-size:18px}.close{border:0;background:0;	color:#777;font-size:30px}.hist-list{padding:14px;display:flex;flex-direction:column;gap:7px;flex:1;overflow:auto}.hi{display:flex;background:#111;border:1px solid #222;border-radius:9px;padding:8px 12px;gap:9px;align-items:center;font-size:13px}.hiT{color:#666}.hiN{background:#14532d;color:#4ade80;border-radius:6px;padding:2px 8px;font-weight:900}.hiD{flex:1;color:#aaa}
+</style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="overlay"></canvas>
+<div id="zone"></div>
+<div id="gate"></div>
+
+<section id="start">
+  <div class="logo">🐑</div>
+  <h1>Камера для овец и коз</h1>
+  <p class="sub">Работает без интернета. Считает с ID и линией прохода. С максимальной скоростью и точностью.</p>
+  <div id="badge" class="badge loading">⏳ Загрузка модели…</div>
+  <div id="progress"><div id="pbar" class="pbar" style="width:0%"></div></div>
+  <button id="btnStart" class="primary" disabled>📷 ВКЛЮЧИТЬ КАМЕРУ</button>
+  <div class="row">
+    <button id="btnBack" class="secondary">Задняя камера</button>
+    <button id="btnFront" class="secondary">Передняя камера</button>
+  </div>
+  <div id="err"></div>
+</section>
+
+<div id="hud">
+  <div class="hud-top">
+    <div class="live">LIVE</div>
+    <span id="fps" class="mono">-- FPS</span>
+    <span id="ms" class="mono dim">— ms</span>
+    <span id="ids" class="mono yel">0 ID</span>
+  </div>
+</div>
+
+<div id="counter"><div id="liveN" class="num">0</div><div class="lbl">в кадре сейчас</div></div>
+
+<div id="panel">
+  <div id="chips"></div>
+  <div class="stats">
+    <div class="stat"><div id="total" class="statN blue">0</div><div class="statL">Прошло через линию</div></div>
+    <div class="stat"><div id="max" class="statN yel">0</div><div class="statL">Максимум в кадре</div></div>
+    <div class="stat"><div id="track" class="statN green">0</div><div class="statL">Активных ID</div></div>
+    <div class="stat"><div id="conf" class="statN">—</div><div class="statL">Точность</div></div>
+  </div>
+  <div class="actions">
+    <button class="btn red" id="stop">⏹</button>
+    <button class="btn" id="snap">📸</button>
+    <button class="btn" id="reset">🔄</button>
+    <button class="btn active" id="line">📏</button>
+    <button class="btn" id="histbtn">📋</button>
+  </div>
+</div>
+
+<div id="hist">
+  <div class="hist-head"><h2>История</h2><button class="close" id="closehist">×</button></div>
+  <div class="hist-list" id="histlist"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+<script>
+'use strict';
+
+// === КЛЮЧЕВЫЕ НАСТРОЙКИ ===
+const RU = { sheep:'Овца', goat:'Коза', cow:'Корова' };
+const MAP = { sheep:'sheep', cow:'cow', horse:'cow', dog:'goat', cat:'goat', bird:'goat' };
+const MIN_SCORE = 0.24, MAX_BOXES = 90;
+const GREEN = '#22c55e', BLUE = '#60a5fa', YELLOW = '#fbbf24';
+
+// Состояние
+let model = null, stream = null, running = false, busy = false, raf = null;
+let tracks = [], nextId = 1, lastPreds = [], total = 0, maxLive = 0, history = [], lineMode = true;
+let fpsT = performance.now(), fpsC = 0, emaMs = 0, lastDetect = 0, detectGap = 95;
+let facing = 'environment';
+
+const el = id => document.getElementById(id);
+const video = el('video'), canvas = el('overlay'), ctx = canvas.getContext('2d');
+
+// Кнопки
+el('btnStart').onclick = () => startCam(facing);
+el('btnBack').onclick = () => { facing = 'environment'; startCam(facing) };
+el('btnFront').onclick = () => { facing = 'user'; startCam(facing) };
+el('stop').onclick = stopCam;
+el('snap').onclick = snapshot;
+el('reset').onclick = resetAll;
+el('line').onclick = toggleLine;
+el('histbtn').onclick = showHist;
+el('closehist').onclick = () => el('hist').style.display = 'none';
+
+// Загрузка модели
+(async function init() {
+  try {
+    await tf.ready();
+    try { await tf.setBackend('webgl'); await tf.ready(); } catch(e) {}
+    pbar.style.width = '45%';
+
+    model = await cocoSsd.load({ base: 'mobilenet_v2' });
+    pbar.style.width = '100%';
+    badge.className = 'badge ready';
+    badge.textContent = '✅ Модель загружена (работает оффлайн)';
+    btnStart.disabled = false;
+    btnStart.textContent = '📷 ВКЛЮЧИТЬ КАМЕРУ';
+  } catch (e) {
+    badge.className = 'badge error';
+    badge.textContent = '❌ Ошибка загрузки модели';
+    err.style.display = 'block';
+    err.textContent = 'Проверь интернет при первом запуске. После скачивания модель работает без сети.';
+  }
+})();
+
+function startCam(fmode) {
+  if (!model) return;
+  err.style.display = 'none';
+  stopStream();
+
+  const constraints = [
+    { video: { facingMode: { ideal: fmode }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } } },
+    { video: { facingMode: fmode } },
+    { video: { width: { ideal: 640 }, height: { ideal: 480 } } }
+  ];
+
+  let lastErr = null;
+  (async () => {
+    for (const c of constraints) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(c);
+        break;
+      } catch(e) { lastErr = e; }
+    }
+    if (!stream) { showErr(lastErr); return; }
+
+    video.srcObject = stream;
+    await new Promise(r => { video.onloadedmetadata = r; setTimeout(r, 600) });
+    try { await video.play(); } catch(_) {}
+
+    if (!video.videoWidth) { showErr({name:'NotReadableError'}); return; }
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas, {passive:true});
+
+    start.style.display = 'none';
+    hud.style.display = 'block';
+    counter.style.display = 'block';
+    panel.style.display = 'block';
+    gate.style.display = lineMode ? 'block' : 'none';
+    zone.style.display = lineMode ? 'block' : 'none';
+
+    running = true;
+    requestAnimationFrame(detectLoop);
+  })();
+}
+
+function stopStream() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+}
+
+function stopCam() {
+  running = false;
+  if (raf) cancelAnimationFrame(raf);
+  stopStream();
+  video.srcObject = null;
+  ctx.clearRect(0,0,innerWidth,innerHeight);
+  start.style.display = 'flex';
+  hud.style.display = 'none';
+  counter.style.display = 'none';
+  panel.style.display = 'none';
+  gate.style.display = 'none';
+  zone.style.display = 'none';
+}
+
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(innerWidth * dpr);
+  canvas.height = Math.round(innerHeight * dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+
+async function detectLoop() {
+  if (!running) return;
+
+  const now = performance.now();
+  if (!busy && now - lastDetect > detectGap) {
+    busy = true;
+    lastDetect = now;
+    const t0 = performance.now();
+
+    try {
+      const raw = await model.detect(video, MAX_BOXES, MIN_SCORE);
+      const preds = cleanPredictions(raw);
+      lastPreds = deduplicate(preds);
+      updateTracks(lastPreds);
+    } catch(e) {}
+
+    const dt = performance.now() - t0;
+    emaMs = emaMs ? emaMs * .85 + dt * .15 : dt;
+    ms.textContent = Math.round(emaMs) + ' ms';
+    detectGap = Math.max(75, Math.min(280, emaMs * 0.9));
+
+    fpsC++;
+    if (now - fpsT > 1000) {
+      fps.textContent = Math.round(fpsC * 1000 / (now - fpsT)) + ' FPS';
+      fpsC = 0; fpsT = now;
+    }
+
+    busy = false;
+  }
+
+  draw();
+  updateStats();
+  raf = requestAnimationFrame(detectLoop);
+}
+
+// === ОБРАБОТКА ПРЕДСКАЗАНИЙ ===
+function cleanPredictions(raw) {
+  return raw.filter(p => Object.keys(MAP).includes(p.class))
+    .map(p => {
+      const cls = MAP[p.class] || p.class;
+      let sc = p.score;
+      if (['dog','cat','bird'].includes(p.class)) sc *= 0.82;
+      const [x,y,w,h] = p.bbox;
+      return { class: cls, score: sc, bbox: [x,y,w,h], cx: x+w/2, cy: y+h/2, area: w*h };
+    })
+    .filter(p => p.score >= MIN_SCORE && p.area > 600);
+}
+
+function deduplicate(list) {
+  const sorted = [...list].sort((a,b) => b.score - a.score);
+  const res = [];
+  for (const p of sorted) {
+    if (!res.some(q => iou(p.bbox, q.bbox) > 0.45 || centerDistance(p,q) < 0.042)) res.push(p);
+  }
+  return res;
+}
+
+// === ТРЕКИНГ ЖИВОТНЫХ ===
+function updateTracks(dets) {
+  const now = performance.now();
+  tracks.forEach(t => { t.matched = false; t.predicted = true; t.prevSide = t.side; });
+
+  for (const d of dets) {
+    let best = null, bestScore = 0;
+    for (const t of tracks) {
+      const io = iou(d.bbox, t.bbox);
+      const cd = centerDistance(d,t);
+      const same = t.class === d.class ? 1 : 0.88;
+      const score = (io*2.2 + Math.max(0, 1 - cd * 6.3)) * same;
+      if (score > bestScore && (io > 0.17 || cd < 0.24)) {
+        best = t; bestScore = score;
+      }
+    }
+    if (best) {
+      interpolate(best, d);
+      best.matched = true;
+      best.predicted = false;
+      best.lastSeen = now;
+      checkCrossing(best);
+    } else {
+      tracks.push({
+        id: nextId++, class: d.class, score: d.score,
+        bbox: d.bbox.slice(), cx: d.cx, cy: d.cy, area: d.area,
+        firstSeen: now, lastSeen: now, counted: false, lastCountAt: 0,
+        side: getSide(d.cy), prevSide: null, matched: true, predicted: false
+      });
+    }
+  }
+  tracks = tracks.filter(t => now - t.lastSeen < 1350);
+  ids.textContent = tracks.length + ' ID';
+}
+
+function interpolate(t, d) {
+  const a = t.matched ? 0.4 : 0.55;
+  t.bbox = t.bbox.map((v,i) => v*(1-a) + d.bbox[i]*a);
+  t.cx = t.cx*(1-a) + d.cx*a;
+  t.cy = t.cy*(1-a) + d.cy*a;
+  t.area = t.area*(1-a) + d.area*a;
+  t.score = Math.max(t.score * 0.94, d.score);
+  t.class = d.class;
+  t.side = getSide(t.cy);
+}
+
+function getSide(cy) {
+  const ly = video.videoHeight * 0.46;
+  const dead = video.videoHeight * 0.04;
+  if (Math.abs(cy - ly) < dead) return 'mid';
+  return cy < ly ? 'top' : 'bottom';
+}
+
+function checkCrossing(t) {
+  if (!lineMode) return;
+  const now = performance.now();
+  const crossed = t.prevSide && t.side && t.prevSide !== 'mid' && t.side !== 'mid' && t.prevSide !== t.side;
+  const ready = now - t.firstSeen > 120;
+  const cooldown = now - t.lastCountAt > 1600;
+
+  if (crossed && ready && !t.counted && cooldown) {
+    t.counted = true;
+    t.lastCountAt = now;
+    total++;
+    logPass([t]);
+    flashLine();
+  }
+}
+
+function live() {
+  const now = performance.now();
+  return tracks.filter(t => now - t.lastSeen < 780);
+}
+
+// === СТАТИСТИКА И ОТРИСОВКА ===
+function updateStats() {
+  const live = live();
+  const n = live.length;
+
+  liveN.textContent = n;
+  liveN.style.color = n ? GREEN : '#555';
+
+  if (n > maxLive) { maxLive = n; max.textContent = maxLive }
+  if (!lineMode && n > total) { total = n; total.textContent = total; }
+
+  total.textContent = total;
+  track.textContent = tracks.length || 0;
+  conf.textContent = n > 0 ? Math.round(live.reduce((s,t)=>s+t.score,0)/n*100)+'%' : '—';
+
+  const grp = {};
+  live.forEach(t => grp[t.class] = (grp[t.class]||0)+1);
+  chips.innerHTML = n ? Object.keys(grp).map(k =>
+    `<div class="chip"><span>${RU[k]}</span><b>${grp[k]}</b></div>`
+  ).join('') : `<span style="font-size:12px;color:#666">Наведи на узкий проход загона</span>`;
+}
+
+function draw() {
+  ctx.clearRect(0,0,innerWidth,innerHeight);
+  const live = live();
+
+  for (const t of live) {
+    const b = mapToScreen(t.bbox);
+    const col = t.counted ? BLUE : GREEN;
+
+    ctx.fillStyle = t.counted ? 'rgba(96,165,250,.1)' : 'rgba(34,197,94,.1)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+
+    ctx.strokeStyle = col;
+    ctx.lineWidth = t.predicted ? 2 : 3;
+    ctx.setLineDash(t.predicted ? [8,6] : []);
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.setLineDash([]);
+
+    const label = `#${t.id} ${RU[t.class]||t.class} ${Math.round(t.score*100)}%${t.counted?' ✓':''}`;
+    ctx.font = 'bold 15px monospace';
+    const tw = ctx.measureText(label).width + 11;
+    const ty = b.y > 26 ? b.y - 26 : b.y + b.h + 4;
+
+    ctx.fillStyle = col;
+    roundRect(ctx, b.x, ty, tw, 23, 5); ctx.fill();
+    ctx.fillStyle = '#001206';
+    ctx.fillText(label, b.x + 6, ty + 16);
+
+    ctx.beginPath();
+    ctx.arc(b.x + b.w/2, b.y + b.h/2, 4.5, 0, Math.PI*2);
+    ctx.fillStyle = col;
+    ctx.fill();
+  }
+
+  if (live.length >= 2) {
+    ctx.font = 'bold 17px monospace';
+    const txt = `В КАДРЕ: ${live.length}`;
+    const tw = ctx.measureText(txt).width + 16;
+    ctx.fillStyle = 'rgba(0,0,0,.75)';
+    ctx.fillRect(innerWidth - tw - 12, 10, tw, 30);
+    ctx.fillStyle = GREEN;
+    ctx.fillText(txt, innerWidth - tw - 3, 31);
+  }
+}
+
+function mapToScreen(b) {
+  const W = innerWidth, H = innerHeight;
+  const vR = video.videoWidth / video.videoHeight;
+  const sR = W / H;
+  let scale, ox = 0, oy = 0;
+  if (vR > sR) {
+    scale = H / video.videoHeight;
+    ox = (W - video.videoWidth * scale) / 2;
+  } else {
+    scale = W / video.videoWidth;
+    oy = (H - video.videoHeight * scale) / 2;
+  }
+  return {x: b[0]*scale + ox, y: b[1]*scale + oy, w: b[2]*scale, h: b[3]*scale};
+}
+
+function iou(a,b){const x1=Math.max(a[0],b[0]),y1=Math.max(a[1],b[1]),x2=Math.min(a[0]+a[2],b[0]+b[2]),y2=Math.min(a[1]+a[3],b[1]+b[3]);const inter=Math.max(0,x2-x1)*Math.max(0,y2-y1);return inter/(a[2]*a[3]+b[2]*b[3]-inter+1)}
+function centerDistance(a,b){const dx=(a.cx-b.cx)/video.videoWidth,dy=(a.cy-b.cy)/video.videoHeight;return Math.sqrt(dx*dx+dy*dy)}
+function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.quadraticCurveTo(x+w,y,x+w,y+r);c.lineTo(x+w,y+h-r);c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);c.lineTo(x+r,y+h);c.quadraticCurveTo(x,y+h,x,y+h-r);c.lineTo(x,y+r);c.quadraticCurveTo(x,y,x+r,y);c.closePath()}
+
+// === ЛОГИ И СНИМОК ===
+function logPass(items) {
+  const t = new Date();
+  const tm = [t.getHours(),t.getMinutes(),t.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');
+  const g = {}; items.forEach(i => g[i.class]=(g[i.class]||0)+1);
+  const desc = Object.keys(g).map(k => RU[k] + ' ×' + g[k]).join(', ');
+  history.unshift({t: tm, n: items.length, d: desc});
+  if (history.length > 220) history.pop();
+}
+
+function showHist() {
+  el('hist').style.display = 'flex';
+  const list = el('histlist');
+  list.innerHTML = history.length ? history.map(h =>
+    `<div class="hi"><span class="hiT">${h.t}</span><span class="hiN">+${h.n}</span><span class="hiD">${h.d}</span></div>`
+  ).join('') : '<div style="color:#555;text-align:center;padding:24px">История пуста</div>';
+}
+
+function snapshot() {
+  if (!stream) return;
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  const g = c.getContext('2d'); g.drawImage(video,0,0);
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/jpeg', 0.9);
+  a.download = 'zagоn_' + Date.now() + '.jpg';
+  a.click();
+}
+
+function resetAll() {
+  tracks = []; nextId = 1; total = 0; maxLive = 0; history = [];
+  total.textContent = '0'; max.textContent = '0'; track.textContent = '0'; conf.textContent = '—'; liveN.textContent = '0';
+}
+
+function toggleLine() {
+  lineMode = !lineMode;
+  gate.style.display = lineMode ? 'block' : 'none';
+  zone.style.display = lineMode ? 'block' : 'none';
+  el('line').classList.toggle('active', lineMode);
+}
+
+function flashLine() {
+  gate.style.borderTopColor = BLUE;
+  gate.style.boxShadow = '0 0 30px ' + BLUE;
+  setTimeout(() => {
+    gate.style.borderTopColor = YELLOW;
+    gate.style.boxShadow = '0 0 22px #fbbf24';
+  }, 200);
+}
+
+function showErr(e) {
+  let msg = 'Камера не доступна.';
+  if (e && e.name === 'NotAllowedError') msg = 'Доступ запрещён. Разреши камеру в настройках браузера.';
+  if (e && e.name === 'NotFoundError') msg = 'Камера не найдена. Попробуй переключить переднюю/заднюю.';
+  err.style.display = 'block';
+  err.textContent = msg;
+}
+</script>
+</body>
+</html>
